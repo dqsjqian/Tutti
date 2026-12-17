@@ -1,8 +1,10 @@
-# Tutti
+<h1 align="center"><img src="images/readme-hero.svg" width="100%" alt="Tutti · Queue tasks. Collect results."></h1>
+
+<p align="center"><strong>Submit work to a fixed pool of threads and collect results through a future.</strong><br>用固定数量的工作线程执行任务，通过返回值获取结果。</p>
+
+[Get started](#guide-get-started)　·　[Usage](#guide-usage)　·　[API](#guide-api)　·　[Design](#guide-design)
 
 [![CI](https://github.com/dqsjqian/Tutti/actions/workflows/ci.yml/badge.svg)](https://github.com/dqsjqian/Tutti/actions/workflows/ci.yml)
-
-A modern C++23 thread pool.
 
 Tutti gives you a fixed pool of worker threads and a clean, exception-safe API for
 running work on them. It is the successor to an older C++11 thread pool and is
@@ -77,6 +79,8 @@ Clang 18 and earlier cannot build Tutti against libstdc++ at all: they report
 `__cpp_concepts` as `201907L`, and libstdc++'s `<expected>` requires `202002L`.
 Clang 19 is the first release that reports `202002L`.
 
+<a id="guide-get-started"></a>
+
 ## Getting started
 
 Drop `include/tutti/thread_pool.hpp` into your project, or build it with CMake:
@@ -93,6 +97,8 @@ cmake -S . -B build
 cmake --build build
 ctest --test-dir build --output-on-failure
 ```
+
+<a id="guide-usage"></a>
 
 ## Usage
 
@@ -227,6 +233,8 @@ capturing a `std::stacktrace` on every submission is not free. Symbol names in
 the frames need debug information in the binary; without it the frames carry
 module offsets.
 
+<a id="guide-api"></a>
+
 ## API
 
 | Member | Description |
@@ -277,6 +285,8 @@ does not implement the parts that would help a thread pool. `= delete("reason")`
 the C++26 library additions that do exist are unrelated to scheduling. Building
 with `/std:c++latest` works and reports `__cplusplus == 202400`, but nothing in
 Tutti needs it.
+
+<a id="guide-design"></a>
 
 ## Design notes
 
