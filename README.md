@@ -53,16 +53,16 @@ std::println("answer = {}", answer.get());              // 42
 
   | Toolchain | Standard library |
   | --- | --- |
-  | GCC 14.2, GCC 15.2 | libstdc++ |
-  | Clang 19.1, Clang 20.1 | libstdc++ 14 |
-  | AppleClang 21 (Xcode 26), Homebrew LLVM 20.1 | libc++ |
-  | MSVC 14.44 (Visual Studio 2022), 14.51 (Visual Studio 2026) | MSVC STL |
+  | GCC 16.2 | libstdc++ |
+  | Clang 23.1.8 | libstdc++ |
+  | AppleClang 21 (Xcode 27.3), Homebrew LLVM 23.1.8 | libc++ |
+  | MSVC 14.51 (Visual Studio 2026) | MSVC STL |
   | MinGW-w64 GCC 16.2 (UCRT64) | libstdc++ |
 
 - C++23 mode: `-std=c++23` on GCC and Clang, `/std:c++23preview` or
   `/std:c++latest` on MSVC.
 - AddressSanitizer with UndefinedBehaviorSanitizer, and ThreadSanitizer, both
-  under GCC on Linux.
+  under Clang on Linux.
 - CMake 3.20+ if you want to use the CMake build.
 
 ### Portability notes

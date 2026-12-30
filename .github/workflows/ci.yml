@@ -13,84 +13,31 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  GCC_VERSION: "16"
+  LLVM_VERSION: "23"
+
 jobs:
   # ---------------------------------------------------------------------------
-  # Linux: the two documented minimums plus the newest GCC and Clang.
+  # Linux with GCC 16 from the official gcc:16 image.
   # ---------------------------------------------------------------------------
-  linux:
-    name: Linux / ${{ matrix.name }}
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: GCC 14 (minimum)
-            cc: gcc-14
-            cxx: g++-14
-          - name: GCC 15 (newest)
-            cc: gcc-15
-            cxx: g++-15
-            install_gcc15: true
-          - name: Clang 19 (minimum)
-            cc: clang-19
-            cxx: clang++-19
-            install_llvm: 19
-            gcc_install_dir: /usr/lib/gcc/x86_64-linux-gnu/14
-          - name: Clang 20 (newest)
-            cc: clang-20
-            cxx: clang++-20
-            install_llvm: 20
-            gcc_install_dir: /usr/lib/gcc/x86_64-linux-gnu/14
+  linux-gcc:
+    name: Linux / GCC 16
+    runs-on: ubuntu-26.04
+    container: gcc:16
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - name: Install GCC 15
-        if: matrix.install_gcc15
-        run: |
-          sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
-          sudo apt-get update
-          sudo apt-get install -y gcc-15 g++-15
-
-      - name: Install LLVM
-        if: matrix.install_llvm
-        run: |
-          curl -fsSL https://apt.llvm.org/llvm.sh -o /tmp/llvm.sh
-          chmod +x /tmp/llvm.sh
-          sudo /tmp/llvm.sh ${{ matrix.install_llvm }}
-
-      - name: Install Ninja
-        run: |
-          command -v ninja >/dev/null 2>&1 || {
-            sudo apt-get update -qq
-            sudo apt-get install -y ninja-build
-          }
+      - name: Set up GCC
+        run: .github/scripts/setup-gcc-container.sh
 
       - name: Show toolchain
-        env:
-          CC: ${{ matrix.cc }}
-          CXX: ${{ matrix.cxx }}
         run: |
           $CXX --version | head -1
           cmake --version | head -1
 
-      # Clang defaults to the distribution's default libstdc++, which on
-      # ubuntu-24.04 is GCC 13 and therefore missing C++23 library features.
-      # Point it at the GCC 14 standard library explicitly.
       - name: Configure
-        env:
-          CC: ${{ matrix.cc }}
-          CXX: ${{ matrix.cxx }}
-          GCC_INSTALL_DIR: ${{ matrix.gcc_install_dir }}
-        run: |
-          extra_cxx_flags=""
-          if [ -n "$GCC_INSTALL_DIR" ]; then
-            extra_cxx_flags="--gcc-install-dir=$GCC_INSTALL_DIR"
-          fi
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DTUTTI_WERROR=ON \
-            -DCMAKE_CXX_FLAGS="$extra_cxx_flags" \
-            -DCMAKE_REQUIRED_FLAGS="$extra_cxx_flags"
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTUTTI_WERROR=ON
 
       - name: Build
         run: cmake --build build --parallel
@@ -104,21 +51,57 @@ jobs:
           ./build/tutti_example
 
   # ---------------------------------------------------------------------------
-  # macOS: Apple's own clang and the newest upstream clang, both on libc++.
+  # Linux with Clang 23 from apt.llvm.org on the system libstdc++.
+  # ---------------------------------------------------------------------------
+  linux-clang:
+    name: Linux / Clang 23
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up LLVM
+        run: .github/scripts/install-llvm.sh
+
+      - name: Show toolchain
+        run: |
+          $CXX --version | head -1
+          cmake --version | head -1
+
+      - name: Configure
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTUTTI_WERROR=ON
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Run the example
+        run: |
+          test -x ./build/tutti_example || { echo "example not built on this toolchain"; exit 0; }
+          ./build/tutti_example
+
+  # ---------------------------------------------------------------------------
+  # macOS: Apple's own clang from the newest released Xcode and the newest
+  # upstream clang from Homebrew, both on libc++.
   # ---------------------------------------------------------------------------
   macos:
     name: macOS / ${{ matrix.name }}
-    runs-on: macos-26
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: AppleClang (Xcode 26, libc++)
+          - name: AppleClang (libc++)
             upstream_llvm: false
           - name: Homebrew LLVM (libc++)
             upstream_llvm: true
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
+
+      - name: Select Xcode
+        if: ${{ !matrix.upstream_llvm }}
+        run: .github/scripts/select-xcode.sh
 
       - name: Select compiler
         env:
@@ -126,18 +109,8 @@ jobs:
         run: |
           set -eu
           if [ "$UPSTREAM_LLVM" = "true" ]; then
-            formula=""
-            for candidate in llvm llvm@21 llvm@20; do
-              if brew list --versions "$candidate" >/dev/null 2>&1; then
-                formula="$candidate"
-                break
-              fi
-            done
-            if [ -z "$formula" ]; then
-              brew install llvm
-              formula=llvm
-            fi
-            prefix="$(brew --prefix "$formula")"
+            brew list --versions llvm >/dev/null 2>&1 || brew install llvm
+            prefix="$(brew --prefix llvm)"
           else
             prefix="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr"
           fi
@@ -163,21 +136,13 @@ jobs:
           ./build/tutti_example
 
   # ---------------------------------------------------------------------------
-  # Windows: MSVC from two Visual Studio generations, plus MinGW-w64 GCC.
+  # Windows: MSVC from Visual Studio 2026 and MinGW-w64 GCC (UCRT64).
   # ---------------------------------------------------------------------------
   windows-msvc:
-    name: Windows / MSVC ${{ matrix.label }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-2025-vs2026
-            label: (VS2026)
-          - os: windows-2022
-            label: (VS2022)
+    name: Windows / MSVC (Visual Studio 2026)
+    runs-on: windows-2025-vs2026
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -212,9 +177,9 @@ jobs:
 
   windows-mingw:
     name: Windows / MinGW-w64 GCC (UCRT64)
-    runs-on: windows-2022
+    runs-on: windows-2025-vs2026
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: msys2/setup-msys2@v2
         with:
@@ -254,7 +219,7 @@ jobs:
   # ---------------------------------------------------------------------------
   sanitizers:
     name: Linux / ${{ matrix.name }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     strategy:
       fail-fast: false
       matrix:
@@ -264,14 +229,15 @@ jobs:
           - name: TSan
             flags: -fsanitize=thread -fno-omit-frame-pointer
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
-      - name: Install Ninja
+      - name: Set up LLVM
+        run: .github/scripts/install-llvm.sh runtime
+
+      - name: Show toolchain
         run: |
-          command -v ninja >/dev/null 2>&1 || {
-            sudo apt-get update -qq
-            sudo apt-get install -y ninja-build
-          }
+          $CXX --version | head -1
+          cmake --version | head -1
 
       # ThreadSanitizer needs a lower ASLR entropy than recent kernels default
       # to, otherwise every run aborts with "unexpected memory mapping".
@@ -280,12 +246,10 @@ jobs:
         run: sudo sysctl -w vm.mmap_rnd_bits=28
 
       - name: Configure
-        env:
-          CC: gcc-14
-          CXX: g++-14
         run: |
           cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Debug \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DTUTTI_WERROR=ON \
             -DCMAKE_CXX_FLAGS="${{ matrix.flags }} -g" \
             -DCMAKE_EXE_LINKER_FLAGS="${{ matrix.flags }}"
 
@@ -303,17 +267,17 @@ jobs:
   # Formatting, pinned so a clang-format upgrade cannot turn the gate red.
   # ---------------------------------------------------------------------------
   format:
-    name: clang-format 22.1.3
-    runs-on: ubuntu-24.04
+    name: clang-format 23.1.8
+    runs-on: ubuntu-26.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.x"
 
       - name: Install clang-format
-        run: pip install clang-format==22.1.3
+        run: pip install clang-format==23.1.8
 
       - name: Check formatting
         run: |

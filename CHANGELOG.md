@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.2
+
+- CI builds only with the newest stable toolchains: GCC 16, Clang 23, Xcode 27
+  and Visual Studio 2026. Sanitizers run with Clang 23 on RelWithDebInfo.
+- No library changes.
+
 ## 2.1.1
 
 - Wait for accepted bulk tasks before rethrowing a later submission failure,
